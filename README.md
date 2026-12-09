@@ -23,17 +23,17 @@ RTX 5070 Ti 16 ГБ, Ryzen 9 9950X3D, 59 ГБ ОЗУ, Ollama 0.31.1 как syste
 
 ## Модели и псевдонимы
 
-| Псевдоним | Модель Ollama | Где живёт | Роль |
+| Псевдоним | Модель | Где живёт | Роль |
 | --- | --- | --- | --- |
 | `coder` | `qwen2.5-coder-14b-32k` | GPU, резидентная, 12 ГБ | Код и правки без инструментов |
-| `agent` | `qwen3.8:latest` | GPU и CPU, резидентная, около 18 ГБ | Агенты с tool calling |
+| `agent` | `ollama_chat/qwen3:14b` | GPU, резидентная, по очереди с `coder` | Агенты с tool calling |
 | `fast` | `qwen2.5-coder-3b-4k` | GPU, резидентная, 2,1 ГБ | Автодополнение |
 | `reasoner` | `qwen3:14b` | GPU, по запросу | План, декомпозиция |
 | `reviewer` | `gemma4:12b` | GPU, по запросу | Ревью |
 | `vision` | `qwen3-vl:8b` | GPU, по запросу | Изображения |
 | `embed` | `nomic-embed-text-cpu` | CPU | Эмбеддинги, 768 измерений |
 
-`coder` и `agent` резидентны по очереди: вместе с `fast` в 16 ГБ помещается только одна большая модель. `qwen3.8:latest` — это Qwen 3.5 на 27.3B, Q4_K_M. На 16 ГБ она загружается примерно на 72% GPU и 28% CPU, поэтому прогрев профиля `agent` завершается кодом 2. `qwen3-14b-32k` остаётся локальной моделью Ollama, алиас `agent` на неё больше не смотрит.
+Источник имён — `litellm/config.yaml`. Алиас `agent` — `ollama_chat/qwen3:14b`. Более позднее решение оставило 14B. Запись от 2026-11-07 в `docs/DECISIONS.md` хранит прежний выбор `qwen3.8:latest`. `coder` и `agent` резидентны по очереди: вместе с `fast` в 16 ГБ помещается только одна большая модель.
 
 Варианты моделей собираются из `ollama/modelfiles/`:
 
@@ -50,9 +50,11 @@ ollama create nomic-embed-text-cpu  -f ollama/modelfiles/embed-cpu.Modelfile
 
 ```bash
 ./ollama/warmup.sh                 # coder, затем fast
-./ollama/warmup.sh agent           # qwen3.8:latest, затем fast; на 16 ГБ ожидается код 2
+./ollama/warmup.sh agent           # тег скрипта qwen3.8:latest, затем fast; на 16 ГБ у этого тега ожидается код 2
 ./ollama/warmup.sh --force-gpu     # fast с num_gpu=99
 ```
+
+Профиль `agent` в `ollama/warmup.sh` загружает тег `qwen3.8:latest`. Имя алиаса шлюза задаёт `litellm/config.yaml`: `ollama_chat/qwen3:14b`.
 
 Если `fast` после загрузки не на 100% GPU, скрипт выгружает её и пробует ещё раз. `--force-gpu` заставляет все слои `fast` на GPU и может завершиться ошибкой, если видеопамяти действительно не хватает.
 
@@ -84,7 +86,7 @@ docker compose up -d open-webui   # пересоздать, чтобы Open WebU
 
 ### Виртуальные ключи
 
-У каждого клиента свой ключ: в админке LiteLLM видно, кто сколько запросов сделал, и любой ключ можно отозвать, не трогая остальных. `issue-keys.sh` заполняет только пустые переменные, поэтому повторный запуск не меняет существующие ключи. Уже выпущенным ключам список моделей обновляет `./litellm/sync-key-models.sh`: ключ не ротируется, повторный запуск ничего не меняет, если список уже совпадает. Полный список — `coder`, `fast`, `reasoner`, `reviewer`, `vision`, `embed`, `agent`. Ключ devmem остаётся только на `embed`.
+У каждого клиента свой ключ: в админке LiteLLM видно, кто сколько запросов сделал, и любой ключ можно отозвать, не трогая остальных. `issue-keys.sh` заполняет только пустые переменные, поэтому повторный запуск не меняет существующие ключи. Уже выпущенным ключам список моделей обновляет `./litellm/sync-key-models.sh`: ключ не ротируется, повторный запуск ничего не меняет, если список уже совпадает. Полный список — `coder`, `fast`, `reasoner`, `reviewer`, `vision`, `embed`, `agent`, `coder-cloud`. Ключ devmem остаётся только на `embed`.
 
 | Переменная | Клиент | Доступные модели |
 | --- | --- | --- |
@@ -109,7 +111,7 @@ ollama ps   # активный профиль (coder или agent) и fast до�
 
 ### Облачный fallback
 
-Пока выключен: нет ключа внешнего провайдера. Чтобы включить — заполнить `OPENROUTER_API_KEY` в `.env`, раскомментировать `coder-cloud` и `fallbacks` в `litellm/config.yaml`, добавить `coder-cloud` в список моделей ключей и выполнить `docker compose up -d litellm`.
+Автоматический fallback OpenRouter выключен: список `fallbacks` в `litellm/config.yaml` закомментирован. Алиас `coder-cloud` живой и смотрит на `gemini/gemini-3.8-flash`. Это отдельное имя, не fallback роутера.
 
 ## Настройки Ollama
 
